@@ -1,0 +1,11 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Siedlung</title>
+<style>
+body{margin:0;overflow:hidden;font:600 14px Nunito,system-ui,sans-serif;background:#cfe3f1;color:#fff6e6}canvas{display:block}
+.p{position:fixed;background:#4d4232e0;border-radius:14px;padding:10px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;color:inherit;background:#ffffff18;border:1px solid #ffffff30;border-radius:8px;padding:6px 10px;cursor:pointer}button.on{background:#c79b62}
+#res{top:12px;left:12px}#time{top:12px;right:12px}#tools{bottom:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw}#info{right:12px;top:45%;display:none}
+</style>
+<div id="res" class="p"></div><div id="time" class="p"><span id="clock"></span><button data-s="0">Pause</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="3">3×</button></div>
+<div id="info" class="p"></div><div id="tools" class="p"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js","addons/":"https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script></html>
