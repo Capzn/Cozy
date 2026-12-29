@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ROADS, SEASONS, SEASON_DAYS } from './config.js';
+import { writeSave, readSave } from './save.js';
 
 const MAP_SIZE = 500;
 const DAY_DURATION = 540;   // 9 Minuten Tag
@@ -92,7 +94,7 @@ const state = {
   wood: 40,
   stone: 20,
   tool: 'select',
-  brushCount: 9,
+  brushCount: 3,
   camX: CENTER,
   camZ: CENTER,
   zoom: 1,
@@ -486,7 +488,7 @@ const numInput = document.getElementById('tile-number');
 function setBrushCount(val) {
   let n = parseInt(val, 10);
   if (Number.isNaN(n)) n = 1;
-  n = Math.max(1, Math.min(100, n));
+  n = Math.max(1, Math.min(9, n));
   state.brushCount = n; slider.value = n; numInput.value = n;
 }
 slider.addEventListener('input', e => setBrushCount(e.target.value));
@@ -494,7 +496,7 @@ numInput.addEventListener('change', e => setBrushCount(e.target.value));
 numInput.addEventListener('input', e => {
   const raw = e.target.value.replace(/[^0-9]/g, '');
   if (raw === '') return;
-  const n = Math.max(1, Math.min(100, parseInt(raw, 10)));
+  const n = Math.max(1, Math.min(9, parseInt(raw, 10)));
   state.brushCount = n; slider.value = n;
   if (e.target.value !== String(n)) e.target.value = n;
 });
@@ -648,10 +650,13 @@ function handleWorldAction(tx, ty) {
     const tiles = getBrushTiles(tx, ty, state.brushCount);
     for (const t of tiles) taskMap[t.y * MAP_SIZE + t.x] = val;
     showToast(`${tiles.length} Tiles zum ${val === -1 ? 'Graben' : 'Aufschütten'} markiert.`);
-  } else if (state.tool === 'build_road') {
-    if (state.stone < 1) return showToast('Zu wenig Stein für einen Weg.');
-    const idx = ty * MAP_SIZE + tx;
-    if (!roadMap[idx]) { roadMap[idx] = 1; state.stone -= 1; }
+  } else if (state.tool.startsWith('road_')) {
+    const type = Number(state.tool.slice(5)), idx = ty * MAP_SIZE + tx;
+    const cost = Object.entries(ROADS[type]?.cost || {});
+    if (heightMap[idx] < 0 || roadMap[idx] === type) return;
+    if (cost.some(([k, v]) => state[k] < v)) return showToast('Zu wenig Material für diesen Weg.');
+    cost.forEach(([k, v]) => state[k] -= v);
+    roadMap[idx] = type;
   } else if (state.tool.startsWith('build_')) {
     const type = state.tool.replace('build_', ''), def = BUILDING_DEFS[type];
     if (!def) return;
@@ -707,12 +712,14 @@ window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 // --- Simulation ---
 function findNearestTask(x, z) {
   let best = null, bestD = Infinity, range = 40;
+  const full = getMaxStorage() - getStoredTotal() <= settlers.filter(o => o.state === 'to_task' || o.carrying).length;
+  const claimed = new Set(settlers.filter(o => o.state === 'to_task' || (o.state === 'working' && o.job === 'worker')).map(o => o.taskTy * MAP_SIZE + o.taskTx));
   const sx = Math.max(0, Math.floor(x - range)), ex = Math.min(MAP_SIZE - 1, Math.floor(x + range));
   const sy = Math.max(0, Math.floor(z - range)), ey = Math.min(MAP_SIZE - 1, Math.floor(z + range));
   for (let ty = sy; ty <= ey; ty++) {
     for (let tx = sx; tx <= ex; tx++) {
       const t = taskMap[ty * MAP_SIZE + tx];
-      if (t === 0 || (t === 1 && state.earth <= 0)) continue;
+      if (t === 0 || (t === 1 && state.earth <= 0) || (t === -1 && full) || claimed.has(ty * MAP_SIZE + tx)) continue;
       const d = Math.hypot(tx - x, ty - z);
       if (d < bestD) { bestD = d; best = { tx, ty, type: t === -1 ? 'dig' : 'raise' }; }
     }
@@ -753,7 +760,7 @@ function updateSettlers(dt) {
   for (const s of settlers) {
     s.anim += dt * 7;
     const roadIdx = Math.floor(s.z) * MAP_SIZE + Math.floor(s.x);
-    const speed = (roadMap[roadIdx] ? 5.6 : 3.5) * dt;
+    const speed = 3.5 * (ROADS[roadMap[roadIdx]]?.mult || 1) * dt;
     const moveToward = (tx, tz) => {
       const dx = tx - s.x, dz = tz - s.z, d = Math.hypot(dx, dz);
       if (d <= speed + 0.05) { s.x = tx; s.z = tz; return true; }
@@ -763,7 +770,7 @@ function updateSettlers(dt) {
     };
 
     if (night && s.state !== 'sleeping' && s.state !== 'to_home' && s.state !== 'to_storage') {
-      if (s.carrying) {
+      if (s.carrying && findNearestStorage(s.x, s.z)) {
         const st = findNearestStorage(s.x, s.z);
         if (st) { s.state = 'to_storage'; s.targetX = st.tx + st.size / 2; s.targetZ = st.ty + st.size / 2; }
       } else {
@@ -782,13 +789,20 @@ function updateSettlers(dt) {
         if (s.carrying) {
           const amt = Math.min(Math.max(0, getMaxStorage() - getStoredTotal()), s.carrying.amount);
           if (amt > 0) { state[s.carrying.type] += amt; if (s.carrying.type === 'earth') state.stats.movedEarth += amt; }
-          s.carrying = null;
+          s.carrying.amount -= amt; // Rest behalten statt verlieren
+          if (s.carrying.amount <= 0) s.carrying = null;
         }
         if (night) {
           const home = findFreeHome(s);
           s.homeId = home.id; s.state = 'to_home'; s.targetX = home.tx + home.size / 2; s.targetZ = home.ty + home.size / 2;
         } else s.state = 'idle';
       }
+      continue;
+    }
+
+    if (s.state === 'idle' && s.carrying) {
+      const st = findNearestStorage(s.x, s.z);
+      if (st) { s.state = 'to_storage'; s.targetX = st.tx + st.size / 2; s.targetZ = st.ty + st.size / 2; }
       continue;
     }
 
@@ -885,7 +899,8 @@ function updateSettlers(dt) {
     }
 
     if (s.state === 'idle') {
-      const unfinished = buildings.find(b => !b.constructed);
+      const unfinished = buildings.find(b => !b.constructed &&
+        ((b.deliveredWood < b.reqWood && state.wood > 0) || (b.deliveredStone < b.reqStone && state.stone > 0)));
       if (unfinished) {
         const nw = unfinished.deliveredWood < unfinished.reqWood && state.wood > 0;
         const ns = unfinished.deliveredStone < unfinished.reqStone && state.stone > 0;
@@ -935,6 +950,16 @@ function updateSettlers(dt) {
 }
 
 // --- Dynamisches 3D-Rendering im Sichtbereich der 500x500-Karte ---
+const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.55, 6);
+const trunkMat = new THREE.MeshStandardMaterial({ color: '#7d4b3a', roughness: 0.85 });
+const pineGeo = new THREE.ConeGeometry(0.45, 1.05, 7);
+const crownGeo = new THREE.DodecahedronGeometry(0.46, 1);
+const leafMats = {};
+const leafMat = c => leafMats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 });
+const roadGeo = { 1: new THREE.BoxGeometry(0.9, 0.03, 0.9), 2: new THREE.CylinderGeometry(0.36, 0.4, 0.08, 5), 3: new THREE.BoxGeometry(0.72, 0.1, 0.72) };
+const roadMat = { 1: leafMat('#b58a63'), 2: leafMat('#a9a6a0'), 3: matRoad };
+const season = () => Math.floor((state.day - 1) / SEASON_DAYS) % 4;
+
 function sync3DScene() {
   terrainGroup.clear();
   propsGroup.clear();
@@ -972,7 +997,7 @@ function sync3DScene() {
       }
 
       if (roadMap[idx]) {
-        const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.08, 7), matRoad);
+        const stone = new THREE.Mesh(roadGeo[roadMap[idx]], roadMat[roadMap[idx]]);
         stone.position.set(tx + 0.5, topY + 0.03, ty + 0.5);
         propsGroup.add(stone);
       }
@@ -981,23 +1006,18 @@ function sync3DScene() {
       if (tree && !tree.regrowthPending && tree.stage >= 1) {
         const s = 0.35 + (tree.stage / 10) * 0.9;
         const tGrp = new THREE.Group();
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08 * s, 0.11 * s, 0.55 * s, 6),
-          new THREE.MeshStandardMaterial({ color: '#7d4b3a', roughness: 0.85 })
-        );
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.scale.setScalar(s);
         trunk.position.y = 0.25 * s;
         trunk.castShadow = true;
 
-        const crownColor = tree.variant === 'sakura' ? '#eb9cc4'
-          : tree.variant === 'lavender' ? '#be94e0'
-          : tree.variant === 'round' ? '#62ad5a' : '#53a05d';
-        const crown = new THREE.Mesh(
-          tree.variant === 'pine'
-            ? new THREE.ConeGeometry(0.45 * s, 1.05 * s, 7)
-            : new THREE.DodecahedronGeometry(0.46 * s, 1),
-          new THREE.MeshStandardMaterial({ color: crownColor, roughness: 0.78 })
-        );
-        crown.position.y = (tree.variant === 'pine' ? 0.72 : 0.65) * s;
+        const pine = tree.variant === 'pine';
+        const leaf = SEASONS[season()].leaf;
+        const color = leaf && !(pine && season() === 2) ? leaf[(tx + ty) % 3]
+          : { sakura: '#eb9cc4', lavender: '#be94e0', round: '#62ad5a', pine: '#53a05d' }[tree.variant];
+        const crown = new THREE.Mesh(pine ? pineGeo : crownGeo, leafMat(color));
+        crown.scale.setScalar(season() === 3 && !pine ? s * 0.7 : s);
+        crown.position.y = (pine ? 0.72 : 0.65) * s;
         crown.castShadow = true;
 
         tGrp.add(trunk, crown);
@@ -1068,6 +1088,37 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const tint = new THREE.Color();
+// --- Speichern / Laden ---
+const plain = ({ mesh, bodyMesh, packMesh, ...o }) => o;
+document.getElementById('btn-save').onclick = () => writeSave({
+  state, heightMap, roadMap, taskMap, trees: [...trees],
+  buildings: buildings.map(plain), settlers: settlers.map(plain),
+  research: RESEARCH_TREE.filter(x => x.done).map(x => x.id),
+  achievements: ACHIEVEMENTS.filter(x => x.done).map(x => x.id)
+}).then(() => showToast('Spiel gespeichert.'), () => showToast('Speichern fehlgeschlagen.'));
+document.getElementById('btn-load').onclick = async () => {
+  const d = await readSave().catch(() => null);
+  if (!d) return showToast('Kein Spielstand vorhanden.');
+  buildings.length = 0; settlers.length = 0;
+  buildingsGroup.clear(); settlersGroup.clear();
+  heightMap.set(d.heightMap); roadMap.set(d.roadMap); taskMap.set(d.taskMap);
+  for (const o of d.buildings) {
+    const b = createBuilding(o.type, o.tx, o.ty, false);
+    Object.assign(b, o); rebuildBuildingMesh(b, false);
+  }
+  for (const o of d.settlers) {
+    const n = addSettler(0, 0);
+    Object.assign(n, o);
+    if (n.job !== 'worker') n.bodyMesh.material.color.set(n.job === 'lumber' ? '#58a35f' : '#848096');
+  }
+  trees.clear(); d.trees.forEach(([k, v]) => trees.set(k, v));
+  Object.assign(state, d.state);
+  RESEARCH_TREE.forEach(x => x.done = d.research.includes(x.id));
+  ACHIEVEMENTS.forEach(x => x.done = d.achievements.includes(x.id));
+  updateInspector(); showToast('Spielstand geladen.');
+};
+
 function animate(now) {
   const rawDt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
@@ -1107,6 +1158,11 @@ function animate(now) {
   sunLight.intensity = night ? 0.25 : 1.35;
   hemiLight.intensity = night ? 0.35 : 0.95;
   scene.background.set(night ? '#26324d' : '#b6cde0');
+
+  const se = SEASONS[season()];
+  matGrass.color.lerp(tint.set(se.grass), 0.03);
+  matHillGrass.color.lerp(tint.set(se.hill), 0.03);
+  document.getElementById('season').textContent = se.name;
 
   sync3DScene();
   renderer.render(scene, camera);
