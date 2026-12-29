@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ROADS, SEASONS, SEASON_DAYS } from './config.js';
 import { writeSave, readSave } from './save.js';
+import { buildingModel, settlerParts, createWorld, setSeason, animateSettlers, updateLabels, windowMat } from './gfx.js';
 
 const MAP_SIZE = 500;
 const DAY_DURATION = 540;   // 9 Minuten Tag
@@ -27,10 +28,12 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+sunLight.shadow.radius = 4;
+sunLight.shadow.normalBias = 0.03;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 
-const hemiLight = new THREE.HemisphereLight('#fffaf0', '#9e6b54', 0.95);
+const hemiLight = new THREE.HemisphereLight('#fffaf0', '#c9a58c', 1.5);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight('#fff2d6', 1.35);
@@ -67,7 +70,7 @@ for (let y = 0; y < MAP_SIZE; y++) {
     if (distRiver < 3.2) h = -1.2;
     else if (dist < 16) h *= Math.max(0, (dist - 10) / 6);
 
-    const elev = Math.round(h * 2) / 2;
+    const elev = Math.round(h * 0.75);
     heightMap[y * MAP_SIZE + x] = elev;
 
     if (dist > 6 && distRiver > 4.5 && elev >= 0) {
@@ -97,7 +100,7 @@ const state = {
   brushCount: 3,
   camX: CENTER,
   camZ: CENTER,
-  zoom: 1,
+  zoom: 2.3,
   speed: 1, // 0 = Pause, 1 = 1x, 2 = 2x, 3 = 3x
   day: 1,
   timeInCycle: 0,
@@ -240,121 +243,18 @@ function createBuilding(type, tx, ty, instant = false) {
   return b;
 }
 
-function buildDioramaHouseMesh(type, level, buildStage, ghost = false) {
-  const g = new THREE.Group();
-  const def = BUILDING_DEFS[type];
-  const s = def.size;
-
-  const makeMat = (color, opacity = 1) => new THREE.MeshStandardMaterial({
-    color: ghost ? '#c8ccd2' : color,
-    roughness: 0.78,
-    metalness: 0.05,
-    transparent: ghost || opacity < 1,
-    opacity: ghost ? 0.5 : opacity
-  });
-
-  // Fundament / Sockel
-  const baseMat = makeMat('#8d5846');
-  const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(s - 0.12, 0.25, s - 0.12), baseMat);
-  baseMesh.position.set(s / 2, 0.125, s / 2);
-  baseMesh.castShadow = !ghost;
-  baseMesh.receiveShadow = !ghost;
-  g.add(baseMesh);
-
-  if (!ghost && buildStage === 0) return g;
-
-  // Holzgerüst (Bauphase 1)
-  if (!ghost && buildStage === 1) {
-    const beamMat = makeMat('#9c6644');
-    const corners = [[0.2, 0.2], [s - 0.2, 0.2], [0.2, s - 0.2], [s - 0.2, s - 0.2]];
-    for (const [cx, cz] of corners) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 8), beamMat);
-      post.position.set(cx, 0.8, cz);
-      g.add(post);
-    }
-    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(s - 0.2, 0.1, s - 0.2), beamMat);
-    topBeam.position.set(s / 2, 1.35, s / 2);
-    g.add(topBeam);
-    return g;
-  }
-
-  // Cremefarbene Wände
-  const wallMat = makeMat('#f7efe3');
-  const wallH = buildStage === 2 ? 0.75 : 1.05;
-  const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(s - 0.28, wallH, s - 0.28), wallMat);
-  wallMesh.position.set(s / 2, 0.25 + wallH / 2, s / 2);
-  wallMesh.castShadow = !ghost;
-  wallMesh.receiveShadow = !ghost;
-  g.add(wallMesh);
-
-  // Braune Fachwerk-Balken
-  const timberMat = makeMat('#7d4b3a');
-  const postPositions = [[0.2, 0.2], [s - 0.2, 0.2], [0.2, s - 0.2], [s - 0.2, s - 0.2]];
-  for (const [px, pz] of postPositions) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.11, wallH, 0.11), timberMat);
-    p.position.set(px, 0.25 + wallH / 2, pz);
-    g.add(p);
-  }
-
-  // Dach (in Bauphase 2 halb, fertig mit First & Gaube wie im Bild)
-  if (ghost || buildStage >= 3) {
-    const roofColor = type === 'townhall'
-      ? (level === 1 ? '#5f8fc4' : level === 2 ? '#e694b4' : '#e8b34c')
-      : type === 'house'
-      ? (level === 1 ? '#6495c9' : level === 2 ? '#eb98b8' : '#80b878')
-      : type === 'storage' ? '#a67a58'
-      : type === 'lumber' ? '#9e7452' : '#9b96a3';
-
-    const roofMat = makeMat(roofColor);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(s * 0.76, 0.85, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.set(s / 2, 0.25 + wallH + 0.38, s / 2);
-    roof.castShadow = !ghost;
-    g.add(roof);
-
-    // Kleine Dachgaube vorne
-    const dormer = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.45), wallMat);
-    dormer.position.set(s / 2, 0.25 + wallH + 0.22, s - 0.45);
-    g.add(dormer);
-  }
-
-  return g;
-}
-
 function rebuildBuildingMesh(b, ghost = false) {
   const elev = heightMap[b.ty * MAP_SIZE + b.tx];
   const baseY = Math.max(-0.5, elev * 0.85 + 0.5);
   b.mesh.clear();
-  const model = buildDioramaHouseMesh(b.type, b.level, b.buildStage, ghost);
+  const model = buildingModel(b.type, b.level, b.buildStage, ghost, b.tx);
   b.mesh.add(model);
   b.mesh.position.set(b.tx, baseY, b.ty);
 }
 
 // --- Siedler ---
 function addSettler(tx, ty) {
-  const grp = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.14, 0.22, 4, 8),
-    new THREE.MeshStandardMaterial({ color: '#5f94cc', roughness: 0.7 })
-  );
-  body.position.y = 0.25;
-  body.castShadow = true;
-
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.15, 10, 10),
-    new THREE.MeshStandardMaterial({ color: '#f7d4b5', roughness: 0.75 })
-  );
-  head.position.y = 0.54;
-  head.castShadow = true;
-
-  const pack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.2, 0.24),
-    new THREE.MeshStandardMaterial({ color: '#d99e66', roughness: 0.8 })
-  );
-  pack.position.set(0, 0.36, -0.18);
-  pack.visible = false;
-
-  grp.add(body, head, pack);
+  const { grp, body, pack } = settlerParts();
   settlersGroup.add(grp);
 
   const s = {
@@ -700,7 +600,7 @@ window.addEventListener('mouseup', () => { isPanning = false; });
 
 renderer.domElement.addEventListener('wheel', e => {
   e.preventDefault();
-  state.zoom = Math.max(0.45, Math.min(3.5, state.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+  state.zoom = Math.max(0.8, Math.min(4.5, state.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
 }, { passive: false });
 
 window.addEventListener('keydown', e => {
@@ -960,71 +860,26 @@ const roadGeo = { 1: new THREE.BoxGeometry(0.9, 0.03, 0.9), 2: new THREE.Cylinde
 const roadMat = { 1: leafMat('#b58a63'), 2: leafMat('#a9a6a0'), 3: matRoad };
 const season = () => Math.floor((state.day - 1) / SEASON_DAYS) % 4;
 
+let shownSeason = -1;
+const world = createWorld(scene, { heightMap, roadMap, trees, buildings, state, size: MAP_SIZE });
 function sync3DScene() {
-  terrainGroup.clear();
-  propsGroup.clear();
+  for (const o of previewGroup.children) if (o.isMesh || o.isLineSegments) { o.geometry.dispose(); o.material.dispose(); }
   previewGroup.clear();
-
-  const viewSpan = Math.ceil((frustumSize / state.zoom) * 0.85) + 4;
-  const minTx = Math.max(0, Math.floor(state.camX - viewSpan));
-  const maxTx = Math.min(MAP_SIZE - 1, Math.ceil(state.camX + viewSpan));
-  const minTy = Math.max(0, Math.floor(state.camZ - viewSpan));
-  const maxTy = Math.min(MAP_SIZE - 1, Math.ceil(state.camZ + viewSpan));
-
-  for (let ty = minTy; ty <= maxTy; ty++) {
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      const idx = ty * MAP_SIZE + tx;
-      const elev = heightMap[idx];
-      const topY = elev * 0.85 + 0.5;
-      const colH = Math.max(0.4, topY + 2.5);
-
-      const m = new THREE.Mesh(tileGeo, elev < -0.5 ? matWater : elev > 1.2 ? matHillGrass : matGrass);
-      m.scale.set(1, colH, 1);
-      m.position.set(tx + 0.5, topY - colH / 2, ty + 0.5);
-      m.receiveShadow = true;
-      terrainGroup.add(m);
-
-      // Braune Erdschicht an der Vorderkante bei Höhenstufen
-      const southElev = ty + 1 < MAP_SIZE ? heightMap[(ty + 1) * MAP_SIZE + tx] : elev;
-      if (elev > southElev && elev >= -0.5) {
-        const drop = (elev - southElev) * 0.85;
-        const soil = new THREE.Mesh(tileGeo, matDirt);
-        soil.scale.set(1, drop, 0.22);
-        soil.position.set(tx + 0.5, topY - drop / 2, ty + 0.92);
-        soil.castShadow = true;
-        soil.receiveShadow = true;
-        terrainGroup.add(soil);
-      }
-
-      if (roadMap[idx]) {
-        const stone = new THREE.Mesh(roadGeo[roadMap[idx]], roadMat[roadMap[idx]]);
-        stone.position.set(tx + 0.5, topY + 0.03, ty + 0.5);
-        propsGroup.add(stone);
-      }
-
-      const tree = trees.get(idx);
-      if (tree && !tree.regrowthPending && tree.stage >= 1) {
-        const s = 0.35 + (tree.stage / 10) * 0.9;
-        const tGrp = new THREE.Group();
-        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-        trunk.scale.setScalar(s);
-        trunk.position.y = 0.25 * s;
-        trunk.castShadow = true;
-
-        const pine = tree.variant === 'pine';
-        const leaf = SEASONS[season()].leaf;
-        const color = leaf && !(pine && season() === 2) ? leaf[(tx + ty) % 3]
-          : { sakura: '#eb9cc4', lavender: '#be94e0', round: '#62ad5a', pine: '#53a05d' }[tree.variant];
-        const crown = new THREE.Mesh(pine ? pineGeo : crownGeo, leafMat(color));
-        crown.scale.setScalar(season() === 3 && !pine ? s * 0.7 : s);
-        crown.position.y = (pine ? 0.72 : 0.65) * s;
-        crown.castShadow = true;
-
-        tGrp.add(trunk, crown);
-        tGrp.position.set(tx + 0.5, topY, ty + 0.5);
-        propsGroup.add(tGrp);
-      }
-    }
+  if (season() !== shownSeason) { shownSeason = season(); setSeason(shownSeason); buildings.forEach(b => rebuildBuildingMesh(b)); }
+  state.occupied = new Set();
+  for (const b of buildings) for (let y = 0; y < b.size; y++) for (let x = 0; x < b.size; x++) state.occupied.add((b.ty + y) * MAP_SIZE + b.tx + x);
+  const now = performance.now();
+  world(now);
+  animateSettlers(settlers, now / 1000);
+  updateLabels(buildings, camera);
+  windowMat.emissiveIntensity = isNight() ? 1.4 : 0.15;
+  const sel = buildings.find(b => b.id === state.selectedBuildingId);
+  if (sel && (sel.type === 'lumber' || sel.type === 'quarry')) {
+    const rad = sel.type === 'lumber' ? getLumberRadius() : getQuarryRadius();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(rad - 0.12, rad + 0.12, 96), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, depthTest: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(sel.tx + 1, sel.mesh.position.y + 0.1, sel.ty + 1);
+    previewGroup.add(ring);
   }
 
   // Vorschau (50% Alpha + Graustufen + weiße Bebaubar-Umrandung + Abbau-Radius)
@@ -1045,7 +900,7 @@ function sync3DScene() {
     if (def) {
       const ok = isBuildable(hoverTx, hoverTy, def.size);
       const topY = heightMap[hoverTy * MAP_SIZE + hoverTx] * 0.85 + 0.5;
-      const ghost = buildDioramaHouseMesh(type, 1, 3, true);
+      const ghost = buildingModel(type, 1, 3, true, hoverTx);
       ghost.position.set(hoverTx, topY, hoverTy);
       previewGroup.add(ghost);
 
@@ -1113,7 +968,7 @@ document.getElementById('btn-load').onclick = async () => {
     if (n.job !== 'worker') n.bodyMesh.material.color.set(n.job === 'lumber' ? '#58a35f' : '#848096');
   }
   trees.clear(); d.trees.forEach(([k, v]) => trees.set(k, v));
-  Object.assign(state, d.state);
+  Object.assign(state, d.state); state.zoom = Math.max(0.8, state.zoom); shownSeason = -1;
   RESEARCH_TREE.forEach(x => x.done = d.research.includes(x.id));
   ACHIEVEMENTS.forEach(x => x.done = d.achievements.includes(x.id));
   updateInspector(); showToast('Spielstand geladen.');
@@ -1155,8 +1010,8 @@ function animate(now) {
 
   // Tag-/Nacht-Lichtstimmung (9 Min. Tag / 1 Min. Nacht)
   const night = isNight();
-  sunLight.intensity = night ? 0.25 : 1.35;
-  hemiLight.intensity = night ? 0.35 : 0.95;
+  sunLight.intensity = night ? 0.35 : 2.1;
+  hemiLight.intensity = night ? 0.5 : 1.5;
   scene.background.set(night ? '#26324d' : '#b6cde0');
 
   const se = SEASONS[season()];

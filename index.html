@@ -5,7 +5,11 @@
 #bottom-bar{bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:12px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:94vw}
 .modal{display:none;position:fixed;inset:0;align-items:center;justify-content:center;background:#0005}.modal .p{width:min(560px,90vw);max-height:80vh;overflow:auto;background:#4a3a2ef5}
 .card{display:flex;justify-content:space-between;align-items:center;gap:8px}.done{color:var(--ok)}
-#inspector{display:none;right:10px;top:30%;width:220px}#toasts{left:10px;bottom:45%;pointer-events:none}.toast{margin:4px}</style>
+#inspector{display:none;right:10px;top:30%;width:220px}#toasts{left:10px;bottom:45%;pointer-events:none}.toast{margin:4px}.p{background:linear-gradient(#6d5a48d9,#4d3d30e6);border:1px solid #ffffff2e}
+.a.p[style*="top:64px"]{top:8px!important;left:50%!important;transform:translateX(-50%);text-align:center}#time-badge{font-size:19px}
+.tag{position:fixed;transform:translate(-50%,-100%);pointer-events:none;font-size:12px}.tag i{display:block;height:5px;background:#f2c078;border-radius:3px}
+input[type=range]{accent-color:#f2c078}@media(max-width:800px){.a.p[style*="top:64px"]{top:64px!important}}
+</style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head><body>
 <div class="a p" style="top:8px;left:8px">🪵 <span id="res-wood"></span> Holz &nbsp; 🪨 <span id="res-stone"></span> Stein &nbsp; 👥 <span id="res-settlers"></span>/<span id="res-popcap"></span> &nbsp; 📦 <span id="res-stored"></span>/<span id="res-storage"></span><span id="res-earth" hidden></span></div>
 <div class="a p" style="top:64px;left:8px"><div id="time-badge"></div><div id="season"></div><button class="btn" data-speed="0">⏸</button><button class="btn active" data-speed="1">1×</button><button class="btn" data-speed="2">2×</button><button class="btn" data-speed="3">3×</button></div>
