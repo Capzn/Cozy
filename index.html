@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pocket Banners 3D – Diorama Siedlungsbau</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="top-bar">
+    <div class="hud-pill">
+      <div class="res-item" title="Erde (nur durch Graben)"><span class="dot earth"></span>Erde: <span id="res-earth">0</span></div>
+      <div class="res-item" title="Holz"><span class="dot wood"></span>Holz: <span id="res-wood">40</span></div>
+      <div class="res-item" title="Stein"><span class="dot stone"></span>Stein: <span id="res-stone">20</span></div>
+      <div class="res-item" title="Siedler"><span class="dot settler"></span>Siedler: <span id="res-settlers">3</span>/<span id="res-popcap">6</span></div>
+      <div class="res-item" title="Lagerkapazität"><span class="dot storage"></span>Lager: <span id="res-stored">60</span>/<span id="res-storage">200</span></div>
+    </div>
+
+    <div class="hud-pill center-clock">
+      <div id="time-badge">Tag 1 · 00:00 ☀</div>
+      <div class="speed-row">
+        <button class="btn" data-speed="0" title="Pause">❚❚</button>
+        <button class="btn active" data-speed="1" title="Normal">1×</button>
+        <button class="btn" data-speed="2" title="Doppelt">2×</button>
+        <button class="btn" data-speed="3" title="Dreifach">3×</button>
+      </div>
+    </div>
+
+    <div class="hud-pill">
+      <button class="btn" id="btn-research">Forschung</button>
+      <button class="btn" id="btn-achievements">Erfolge</button>
+    </div>
+  </div>
+
+  <div id="inspector">
+    <h3 id="insp-title">Gebäude</h3>
+    <div class="row"><span>Status</span><strong id="insp-status">Fertiggestellt</strong></div>
+    <div class="row"><span>Stufe</span><strong id="insp-level">1 / 3</strong></div>
+    <div class="row" id="insp-buffer-row" style="display:none;"><span>Zwischenlager</span><strong id="insp-buffer">0 / 10</strong></div>
+    <div class="row" id="insp-radius-row" style="display:none;"><span>Radius</span><strong id="insp-radius">30 Tiles</strong></div>
+    <div class="row"><span>Info</span><strong id="insp-extra">-</strong></div>
+    <div class="insp-actions">
+      <button class="btn full" id="insp-upgrade">Upgrade</button>
+    </div>
+    <div class="muted" id="insp-hint"></div>
+  </div>
+
+  <div id="bottom-bar">
+    <div class="bar-row">
+      <button class="btn active" data-tool="select">Auswahl</button>
+      <button class="btn" data-tool="dig">Graben</button>
+      <button class="btn" data-tool="raise">Hügel</button>
+      <div class="slider-box" title="Anzahl der zu bearbeitenden Tiles (1–100)">
+        <span>Tiles:</span>
+        <input type="range" id="tile-slider" min="1" max="100" value="9" />
+        <input type="number" id="tile-number" min="1" max="100" value="9" />
+      </div>
+    </div>
+    <div class="bar-row">
+      <button class="btn" data-tool="build_house">Haus (15H)</button>
+      <button class="btn" data-tool="build_storage">Lager (20H 10S)</button>
+      <button class="btn" data-tool="build_lumber">Holzfäller (15H)</button>
+      <button class="btn" data-tool="build_quarry">Steinbruch (20H 10S)</button>
+      <button class="btn" data-tool="build_road">Weg (1S)</button>
+    </div>
+  </div>
+
+  <div id="help-hint">Rechtsklick / Mittelklick ziehen: Kamera · WASD/Pfeile: Bewegen · Mausrad: Zoom · Linksklick: Aktion · Esc: Auswahl</div>
+  <div id="toasts"></div>
+
+  <div class="modal-backdrop" id="modal-research">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Forschungsbaum</h2>
+        <button class="btn" data-close-modal>Schließen</button>
+      </div>
+      <div class="modal-body" id="research-list"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal-achievements">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Erfolge</h2>
+        <button class="btn" data-close-modal>Schließen</button>
+      </div>
+      <div class="modal-body" id="achievements-list"></div>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
